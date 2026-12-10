@@ -1,0 +1,32 @@
+# Build output and installed dependencies
+target/
+**/target/
+dist/
+node_modules/
+src-tauri/gen/
+test-results/
+playwright-report/
+
+# Version control and local tool state
+.git
+.jj
+.claude/
+.mcp.json
+.auto-claude/
+.idea/
+.vscode/
+
+# Secrets must never reach the image (mirrors .gitignore)
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.pfx
+**/*.p12
+**/.tauri-keys/
+
+# Local notes and release-bump residue
+**/HANDOFF_*.md
+handoff-queue/
+.release-bump.lock
+.release-bump-journal*/

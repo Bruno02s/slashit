@@ -132,6 +132,30 @@ cargo build -p slashit-ui --bin slashitd --release
 
 On non-GNOME Linux desktops such as i3 or sway, `NO_AT_BRIDGE=1` prevents a known WebKitGTK AT-SPI accessibility bridge crash.
 
+### Run in a container
+
+To try the app without installing the toolchain, you need an x86_64 Linux host with Docker, Docker Compose and a Wayland or X11 session. From the repository root, in a terminal inside that session:
+
+```bash
+docker compose up --build
+```
+
+This builds the image, compiles SlashIt inside the container and opens its window on your desktop. The first run downloads and compiles every dependency, so expect around ten minutes or more; later runs reuse the Cargo, npm and Trunk caches kept in Docker volumes. Press Ctrl+C to stop.
+
+- If your user or group ID is not 1000, run `SLASHIT_UID=$(id -u) SLASHIT_GID=$(id -g) docker compose up --build`.
+- If an X11 session refuses the connection (`Authorization required` or `cannot open display`), allow your own user with `xhost +si:localuser:$(id -un)`.
+- Other commands run in the same environment, for example `docker compose run --rm app cargo test -p slashit-ipc`.
+- `docker compose down` removes the container and keeps the volumes. `docker compose down -v` also deletes the caches **and the app's data**: projects, boards and Task Checkouts.
+
+Limitations:
+
+- The image holds a copy of the source. Run with `--build` again to pick up changes; there is no hot reload. For day-to-day development use `./dev.sh`.
+- No host files, credentials or tools are shared with the container: not your repositories, SSH keys, Git configuration or logins. The image has Git, but not the Claude Code CLI, `gh`, `jj`, `acli` or CodeRabbit, so agent runs, pull requests and issue import do not work out of the box.
+- To make one repository visible, mount it explicitly: `docker compose run --rm -v "$HOME/code/my-repo:/home/slashit/my-repo" app`. Task Checkouts are created inside a container volume, so the repository's Git metadata will point at paths that do not exist on the host. Prefer a disposable clone.
+- The tray icon does not appear on the host. Closing the window only hides it, so stop the container with Ctrl+C and start it again.
+- Rendering is done in software, without the GPU.
+- The container can reach your display server. On X11 that lets it observe other windows and input, so only run code you trust.
+
 ## CLI Usage
 
 The `slashit` CLI lets you control the running app from any terminal:
