@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: MPL-2.0
+# `docker compose up --build` compiles SlashIt and opens it on the host's
+# Wayland or X11 session. See "Run in a container" in README.md.
+name: slashit
+
+services:
+  app:
+    build:
+      context: .
+      args:
+        USER_ID: ${SLASHIT_UID:-1000}
+        GROUP_ID: ${SLASHIT_GID:-1000}
+    image: slashit-dev
+    platform: linux/amd64
+    # Forwards Ctrl+C and reaps the processes the app starts.
+    init: true
+    environment:
+      DISPLAY: ${DISPLAY:-}
+      # No GPU is passed to the container, so WebKitGTK renders in software.
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+    volumes:
+      # The Wayland socket alone, not the whole runtime directory, which also
+      # holds the host's D-Bus, keyring and agent sockets. Without a Wayland
+      # session this mounts /dev/null, which the entrypoint ignores.
+      - ${WAYLAND_DISPLAY:+${XDG_RUNTIME_DIR}/}${WAYLAND_DISPLAY:-/dev/null}:/tmp/slashit-runtime/wayland-0
+      - /tmp/.X11-unix:/tmp/.X11-unix:ro
+      # Dependency and build caches.
+      - cargo-registry:/usr/local/cargo/registry
+      - cargo-git:/usr/local/cargo/git
+      - cargo-target:/workspace/target
+      - npm-cache:/home/slashit/.npm
+      # Tools Trunk downloads (Tailwind, wasm-bindgen).
+      - trunk-cache:/home/slashit/.cache
+      # SlashIt's own configuration, boards and Task Checkouts.
+      - app-config:/home/slashit/.config
+      - app-data:/home/slashit/.local/share
+
+volumes:
+  cargo-registry:
+  cargo-git:
+  cargo-target:
+  npm-cache:
+  trunk-cache:
+  app-config:
+  app-data:
