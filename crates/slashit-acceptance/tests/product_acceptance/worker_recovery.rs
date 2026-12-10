@@ -825,10 +825,11 @@ async fn new_attempt_journey(context: &TestContext) -> Result<()> {
         "[data-testid^=\"resource-recovery-accept-\"]",
     )
     .await?;
-    ui::visible(session.driver(), &format!("[data-testid=\"rail-project-{project_id}\"]"))
+    ui::in_projects_panel(session.driver(), &format!("[data-testid=\"rail-project-{project_id}\"]"))
         .await?
         .click()
         .await?;
+    ui::close_projects_panel(session.driver()).await?;
     ui::visible(session.driver(), "[data-testid=\"nav-dashboard\"]")
         .await?
         .click()

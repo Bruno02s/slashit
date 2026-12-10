@@ -99,7 +99,7 @@ async fn refusals(driver: &WebDriver, fixture: &Fixture) -> Result<()> {
     .await?;
 
     // The window still works after both refusals.
-    ui::visible(driver, RAIL_ADD_PROJECT)
+    ui::in_projects_panel(driver, RAIL_ADD_PROJECT)
         .await?
         .click()
         .await

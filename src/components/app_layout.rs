@@ -55,12 +55,20 @@ pub fn AppLayout(
 
     view! {
         <div class="flex h-screen bg-[#08080C] text-white">
-            // Show ProjectRail when use_rail is true. It also stays visible in
-            // Workspace context: it is the only way back to Projects there.
-            <Show when=move || use_rail.get() || workspace_mode.get()>
-                // The slot is the only flex item. The rail itself expands as
-                // an overlay, so its labels never move the rest of the app.
-                <div class="project-rail-slot">
+            <Sidebar
+                current_page=current_page
+                on_navigate=on_navigate
+                selected_project=selected_project
+                set_selected_project=set_selected_project
+                selected_workspace=selected_workspace
+            >
+                // With use_rail, the SlashIt icon opens the ProjectRail panel.
+                // It also does in Workspace context: the panel is the only way
+                // back to Projects there.
+                <Show
+                    when=move || use_rail.get() || workspace_mode.get()
+                    fallback=|| view! { <img src="logo.svg" alt="SlashIt" class="w-8 h-8 shrink-0" /> }
+                >
                     <ProjectRail
                         selected_project=selected_project
                         set_selected_project=set_selected_project
@@ -69,15 +77,8 @@ pub fn AppLayout(
                         current_page=current_page
                         on_navigate=on_navigate
                     />
-                </div>
-            </Show>
-            <Sidebar
-                current_page=current_page
-                on_navigate=on_navigate
-                selected_project=selected_project
-                set_selected_project=set_selected_project
-                selected_workspace=selected_workspace
-            />
+                </Show>
+            </Sidebar>
             <div class="flex-1 flex flex-col overflow-hidden bg-gradient-to-br from-transparent via-blue-500/[0.02] to-purple-500/[0.02]">
                 // Show ProjectTabs when use_rail is false
                 <Show when=move || !use_rail.get() && !workspace_mode.get()>

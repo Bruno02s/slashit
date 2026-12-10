@@ -101,7 +101,7 @@ test.describe('Sidebar Navigation', () => {
   });
 
   test('should highlight active navigation item', async ({ page }) => {
-    const navItems = page.locator('nav button, [class*="sidebar"] button');
+    const navItems = page.locator('nav button');
     
     if (await navItems.count() > 0) {
       // Click on a nav item
@@ -123,6 +123,106 @@ test.describe('Sidebar Navigation', () => {
     if (await navIcons.count() > 0) {
       console.log('Navigation icons found:', await navIcons.count());
     }
+  });
+});
+
+test.describe('Projects panel', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/');
+    await waitForAppLoad(page);
+  });
+
+  const icon = (page: Page) => page.getByTestId('projects-trigger');
+  // The closed panel is transparent rather than removed, so check its state.
+  const expectOpen = async (page: Page, open: boolean) => {
+    await expect(icon(page)).toHaveAttribute('aria-expanded', String(open));
+    await expect(page.getByTestId('project-rail')).toHaveCSS('opacity', open ? '1' : '0');
+  };
+
+  const tabToIcon = async (page: Page) => {
+    for (let i = 0; i < 10; i++) {
+      await page.keyboard.press('Tab');
+      if (await icon(page).evaluate(el => el === document.activeElement)) break;
+    }
+    await expect(icon(page)).toBeFocused();
+  };
+
+  test('should be hidden by default', async ({ page }) => {
+    await expectOpen(page, false);
+  });
+
+  test('should open on hover and stay open over the icon or the panel', async ({ page }) => {
+    await icon(page).hover();
+    await expectOpen(page, true);
+
+    await page.getByTestId('rail-add-project').hover();
+    // Longer than the close delay.
+    await page.waitForTimeout(1000);
+    await expectOpen(page, true);
+
+    await icon(page).hover();
+    await page.waitForTimeout(1000);
+    await expectOpen(page, true);
+
+    await page.locator('main').hover();
+    await expectOpen(page, false);
+  });
+
+  test('should open beside the sidebar', async ({ page }) => {
+    await icon(page).hover();
+    await expectOpen(page, true);
+
+    await expect(async () => {
+      const sidebar = await page.getByTestId('sidebar').boundingBox();
+      const panel = await page.getByTestId('project-rail').boundingBox();
+      expect(Math.abs(panel!.x - (sidebar!.x + sidebar!.width))).toBeLessThanOrEqual(1);
+    }).toPass();
+  });
+
+  test('should offer the import, export and create actions', async ({ page }) => {
+    await icon(page).hover();
+    await expect(page.getByTestId('rail-import-project')).toBeVisible();
+    await expect(page.getByTestId('rail-export-project')).toBeVisible();
+    await expect(page.getByTestId('rail-add-project')).toBeVisible();
+
+    await page.getByTestId('rail-add-project').click();
+    await expect(page.getByTestId('create-project-modal')).toBeVisible();
+    await expectOpen(page, false);
+  });
+
+  test('should open on keyboard focus and close with Escape', async ({ page }) => {
+    await tabToIcon(page);
+    await expectOpen(page, true);
+
+    // Tab moves into the panel, which stays open.
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#projects-panel :focus')).toHaveCount(1);
+    await expectOpen(page, true);
+
+    await page.keyboard.press('Escape');
+    await expect(icon(page)).toBeFocused();
+    await expectOpen(page, false);
+
+    // Enter on the icon opens it again.
+    await page.keyboard.press('Enter');
+    await expectOpen(page, true);
+  });
+
+  test('should close when keyboard focus leaves it', async ({ page }) => {
+    await tabToIcon(page);
+    await expectOpen(page, true);
+
+    await page.getByTestId('sidebar-collapse').focus();
+    await expectOpen(page, false);
+  });
+
+  test('should open from the collapsed sidebar', async ({ page }) => {
+    await page.getByTestId('sidebar-collapse').click();
+    await icon(page).hover();
+    await expectOpen(page, true);
+    await page.getByTestId('rail-add-project').hover();
+    await page.waitForTimeout(1000);
+    await expectOpen(page, true);
   });
 });
 

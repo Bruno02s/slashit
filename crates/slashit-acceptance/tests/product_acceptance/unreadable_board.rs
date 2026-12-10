@@ -206,7 +206,7 @@ fn check_notice_text(notice: &str, board: &Path) -> Result<()> {
 }
 
 async fn select_project(driver: &WebDriver, project_id: &str) -> Result<()> {
-    ui::visible(
+    ui::in_projects_panel(
         driver,
         &format!("[data-testid=\"rail-project-{project_id}\"]"),
     )
@@ -214,6 +214,7 @@ async fn select_project(driver: &WebDriver, project_id: &str) -> Result<()> {
     .click()
     .await
     .with_context(|| format!("could not select project {project_id}"))?;
+    ui::close_projects_panel(driver).await?;
     ui::visible(driver, KANBAN).await.map(|_| ())
 }
 

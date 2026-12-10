@@ -135,6 +135,9 @@ async fn wait_until_gone(driver: &WebDriver, selector: &str) -> Result<()> {
 
 async fn open_import(driver: &WebDriver) -> Result<()> {
     let control = import_control(driver).await?;
+    if control.contains("rail-") {
+        ui::open_projects_panel(driver).await?;
+    }
     ui::visible(driver, control).await?.click().await.context("could not click the Import control")?;
     if ui::visible(driver, DIALOG).await.is_err() {
         // Name what sits under the control's centre, so an overlay is visible in the failure.

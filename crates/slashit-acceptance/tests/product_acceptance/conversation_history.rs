@@ -5,7 +5,7 @@
 //! running WebView handles. The histories are seeded on disk, and no journey here
 //! sends a message. The fake Claude stays first on PATH as a guard.
 
-use super::conversations::{await_rail, await_text, open_conversations, open_nav};
+use super::conversations::{await_text, open_conversations, open_nav};
 use super::*;
 use slashit_acceptance::fake_agent::{self, FakeAgent};
 use std::fs;
@@ -387,30 +387,11 @@ async fn an_unanswered_turn_is_recorded_once_and_ordinary_reads_do_not_write() {
     context.finish(outcome);
 }
 
-/// Selects a Project in the rail the way `open_conversations` does: the rail
-/// expands under the pointer, and navigation waits until it has.
-///
-/// Then the pointer leaves the rail. Under WebDriver's synthesized pointer, the
-/// rail can stay expanded after a selection: the single move off the item
-/// produces no mousemove, so the leave is never delivered. A real pointer does
-/// not do this (see the project_rail journey, which moves within the item). The
-/// journey records it and enters and leaves the rail once more.
+/// Selects a Project in the Projects panel, then closes the panel.
 async fn select_project(driver: &WebDriver, project_id: &str) -> Result<()> {
-    let selector = format!("[data-testid=\"rail-project-{project_id}\"]");
-    ui::visible(driver, &selector).await?
+    ui::in_projects_panel(driver, &format!("[data-testid=\"rail-project-{project_id}\"]")).await?
         .click().await.context("could not select the project in the rail")?;
-    await_rail(driver, "return rail.classList.contains('expanded') && rail.getBoundingClientRect().width >= 180;").await?;
-
-    let main = ui::visible(driver, "main").await?;
-    driver.action_chain().move_to_element_center(&main).perform().await.context("could not move the pointer off the rail")?;
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-    if page(driver, "const rail = document.querySelector('[data-testid=\"project-rail\"]'); return !!rail && rail.classList.contains('expanded');", vec![]).await? == Value::Bool(true) {
-        eprintln!("rail stayed expanded after the pointer left it; entering and leaving once more");
-        let item = ui::visible(driver, &selector).await?;
-        driver.action_chain().move_to_element_center(&item).perform().await.context("could not re-enter the rail")?;
-        driver.action_chain().move_to_element_center(&main).perform().await.context("could not leave the rail again")?;
-    }
-    await_rail(driver, "return !rail.classList.contains('expanded') && rail.getBoundingClientRect().width <= 48;").await
+    ui::close_projects_panel(driver).await
 }
 
 /// Presses Control plus `key` in the WebView, the way a person would.

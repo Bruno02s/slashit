@@ -38,7 +38,6 @@ use thirtyfour::prelude::*;
 /// The button that opens the project wizard, and the wizard it opens.
 const ADD_PROJECT: &str = "[data-testid=\"rail-add-project\"]";
 const CREATE_PROJECT_MODAL: &str = "[data-testid=\"create-project-modal\"]";
-const PROJECT_RAIL: &str = "[data-testid=\"project-rail\"]";
 
 /// Prove the application under test is the real thing: the packaged frontend
 /// rendering real Leptos components, reacting to a real click, and talking to
@@ -64,7 +63,7 @@ async fn boot_assertions(driver: &WebDriver) -> Result<()> {
 
     // A second real component, so the proof does not rest on the single
     // element the harness already waits for as its readiness signal.
-    ui::visible(driver, PROJECT_RAIL).await?;
+    ui::open_projects_panel(driver).await?;
 
     // A real interaction with a consequence that could not already be true:
     // the wizard is absent, the click creates it, and it is visible.
@@ -195,7 +194,7 @@ async fn verify_persisted(driver: &WebDriver, created: &CreatedProject) -> Resul
     // from a freshly started backend that read it off disk. Nothing in this
     // process saw the value before.
     let selector = format!("[data-testid=\"rail-project-{}\"]", created.id);
-    let button = ui::visible(driver, &selector).await.with_context(|| {
+    let button = ui::in_projects_panel(driver, &selector).await.with_context(|| {
         format!(
             "the restarted application does not render the project created before the restart \
              ({})",

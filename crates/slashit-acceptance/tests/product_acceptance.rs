@@ -144,9 +144,8 @@ const PROJECT_RAIL: &str = "[data-testid=\"project-rail\"]";
 /// The title of one card, within whichever column is being read.
 const TASK_TITLE: &str = "[data-testid=\"task-title\"]";
 
-/// The rail may paint over adjacent content, but its expansion must never
-/// move the flex layout underneath it. The old rail widened its flex item from
-/// 48px to 180px, moving every board card during a pointer transition.
+/// The Projects panel may paint over adjacent content, but opening it must
+/// never move the flex layout underneath it.
 #[tokio::test(flavor = "multi_thread")]
 async fn expanding_the_project_rail_does_not_move_board_geometry() {
     let context = TestContext::new("project_rail_geometry").expect("harness setup");
@@ -167,7 +166,7 @@ async fn rail_geometry_journey(driver: &WebDriver, repository: &GitFixture) -> R
     ui::assert_frontend_is_real(driver).await?;
     let Prerequisites {
         project_id,
-        task_id,
+        task_id: _,
         title,
     } = create_prerequisites(
         driver,
@@ -179,24 +178,22 @@ async fn rail_geometry_journey(driver: &WebDriver, repository: &GitFixture) -> R
     show_on_board(driver, &project_id, BACKLOG_COLUMN, &title).await?;
 
     let before = rail_geometry(driver, &title).await?;
-    let rail = ui::visible(driver, PROJECT_RAIL).await?;
+    let icon = ui::visible(driver, ui::PROJECTS_TRIGGER).await?;
     driver
         .action_chain()
-        .move_to_element_center(&rail)
+        .move_to_element_center(&icon)
         .perform()
         .await
-        .context("could not hover the project rail")?;
+        .context("could not hover the SlashIt icon")?;
     await_rail_state(driver, true).await?;
     let expanded = rail_geometry(driver, &title).await?;
     assert_geometry_x_stable(&before, &expanded, "expanding the project rail")?;
 
-    let card = driver
-        .find(By::Css(format!("[data-card-task-id=\"{task_id}\"]")))
-        .await
-        .context("the board card was not present for the rail regression")?;
+    // The right half of the board: the open panel covers the left edge.
+    let main = ui::visible(driver, "main").await?;
     driver
         .action_chain()
-        .move_to_element_center(&card)
+        .move_to_element_center(&main)
         .perform()
         .await
         .context("could not move the pointer away from the expanded rail")?;
@@ -2358,7 +2355,7 @@ async fn open_board(driver: &WebDriver, project_id: &str) -> Result<()> {
         .context("could not reload the application window")?;
     ui::assert_frontend_is_real(driver).await?;
 
-    ui::visible(
+    ui::in_projects_panel(
         driver,
         &format!("[data-testid=\"rail-project-{project_id}\"]"),
     )
@@ -2366,6 +2363,7 @@ async fn open_board(driver: &WebDriver, project_id: &str) -> Result<()> {
     .click()
     .await
     .context("could not select the project in the rail")?;
+    ui::close_projects_panel(driver).await?;
     ui::visible(driver, KANBAN_BOARD)
         .await
         .context("selecting the project did not open the board")?;
@@ -4176,7 +4174,7 @@ async fn detach_after_restart(driver: &WebDriver, fixture: &MembershipFixture) -
 /// Open Organize Projects from the Project Rail and expand one workspace.
 async fn open_workspace(driver: &WebDriver, workspace_id: &str) -> Result<WebElement> {
     ui::assert_frontend_is_real(driver).await?;
-    ui::visible(driver, RAIL_ORGANIZE)
+    ui::in_projects_panel(driver, RAIL_ORGANIZE)
         .await?
         .click()
         .await

@@ -246,6 +246,7 @@ async fn set_up_both(driver: &WebDriver, created: &Path, opened: &Path) -> Resul
 
 async fn create_through_the_form(driver: &WebDriver, folder: &Path) -> Result<()> {
     let location = folder.to_str().context("the folder path is not UTF-8")?;
+    ui::open_projects_panel(driver).await?;
     click(driver, ADD_PROJECT, "Add project").await?;
     click(driver, WIZARD_CREATE, "Create Project").await?;
     ui::visible(driver, PROJECT_NAME)

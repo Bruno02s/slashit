@@ -98,6 +98,56 @@ pub async fn visible(driver: &WebDriver, selector: &str) -> Result<WebElement> {
         })
 }
 
+/// The SlashIt icon, which opens the Projects panel.
+pub const PROJECTS_TRIGGER: &str = "[data-testid=\"projects-trigger\"]";
+/// The Projects panel. It is displayed only while open.
+pub const PROJECTS_PANEL: &str = "[data-testid=\"project-rail\"]";
+
+/// Open the Projects panel by clicking the SlashIt icon, as a user does.
+pub async fn open_projects_panel(driver: &WebDriver) -> Result<()> {
+    visible(driver, PROJECTS_TRIGGER)
+        .await?
+        .click()
+        .await
+        .context("could not click the SlashIt icon")?;
+    visible(driver, PROJECTS_PANEL)
+        .await
+        .context("clicking the SlashIt icon did not open the Projects panel")?;
+    Ok(())
+}
+
+/// Open the Projects panel and locate a visible element in it.
+pub async fn in_projects_panel(driver: &WebDriver, selector: &str) -> Result<WebElement> {
+    open_projects_panel(driver).await?;
+    visible(driver, selector).await
+}
+
+/// Close the Projects panel with Escape and wait until it is closed, so it no
+/// longer covers the left edge of the page.
+pub async fn close_projects_panel(driver: &WebDriver) -> Result<()> {
+    driver
+        .action_chain()
+        .key_down(Key::Escape)
+        .key_up(Key::Escape)
+        .perform()
+        .await
+        .context("could not press Escape")?;
+    let started = std::time::Instant::now();
+    loop {
+        let open = driver
+            .find_all(By::Css(format!("{PROJECTS_PANEL}.expanded")))
+            .await
+            .context("could not query the Projects panel")?;
+        if open.is_empty() {
+            return Ok(());
+        }
+        if started.elapsed() > ELEMENT_TIMEOUT {
+            bail!("the Projects panel stayed open after Escape");
+        }
+        tokio::time::sleep(POLL).await;
+    }
+}
+
 /// What an approval control showed at one reading.
 #[derive(Debug, Clone)]
 pub struct ControlReading {
