@@ -151,42 +151,58 @@ button:focus:not(:focus-visible) {
 
 /* ── Project Rail ────────────────────────────────────────── */
 
-/* z-index must exceed the Kanban selection checkbox (z-20, not inside its own
-   stacking context). At an equal z-index the later board node paints over the
-   rail and takes its clicks. */
-.project-rail-slot {
+/* The panel is positioned against the Sidebar. The z-index must exceed the
+   Kanban selection checkbox (z-20, not inside its own stacking context). At an
+   equal z-index the later board node paints over the panel and takes its
+   clicks. */
+.app-sidebar {
   position: relative;
-  flex: 0 0 48px;
-  width: 48px;
-  min-width: 48px;
-  height: 100%;
   z-index: 22;
 }
 
+/* The SlashIt icon, which opens the panel. The resets undo the global button
+   rules. */
+.projects-trigger {
+  display: flex;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.projects-trigger:hover,
+.projects-trigger:active {
+  border-color: rgba(255,255,255,0.15);
+  background: transparent;
+}
+
+/* An overlay beside the Sidebar, so opening it never moves the rest of the app.
+   Closed, it is transparent and ignores the pointer but stays focusable: a
+   dialog opened from it can give focus back. It needs an opaque base (the modal
+   surface colour) beneath the translucent gradient or the board shows through. */
 .project-rail {
   display: flex;
   flex-direction: column;
   position: absolute;
-  inset: 0 auto 0 0;
-  width: 48px;
-  min-width: 48px;
-  height: 100%;
-  background: linear-gradient(180deg, rgba(255,255,255,0.015) 0%, transparent 100%);
+  top: 0;
+  bottom: 0;
+  left: 100%;
+  width: 180px;
+  background: linear-gradient(180deg, rgba(255,255,255,0.025) 0%, rgba(255,255,255,0.01) 100%), #0B0B0F;
   border-right: 1px solid rgba(255,255,255,0.04);
-  transition: width 0.2s cubic-bezier(0.4, 0, 0.2, 1),
-              min-width 0.2s cubic-bezier(0.4, 0, 0.2, 1);
   overflow: hidden;
   z-index: 21;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-8px);
+  transition: opacity 0.15s ease-out, transform 0.15s ease-out;
 }
 
-/* The slot reserves the collapsed footprint. Expansion changes only the rail's
-   painted overlay, so the Sidebar and board keep their layout coordinates.
-   The overlay covers the Sidebar, so it needs an opaque base (the modal surface
-   colour) beneath the translucent gradient or the Sidebar labels show through. */
 .project-rail.expanded {
-  width: 180px;
-  min-width: 180px;
-  background: linear-gradient(180deg, rgba(255,255,255,0.025) 0%, rgba(255,255,255,0.01) 100%), #0B0B0F;
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
   box-shadow: 4px 0 16px rgba(0,0,0,0.3);
 }
 
@@ -224,14 +240,14 @@ button:focus:not(:focus-visible) {
 }
 
 /* Workspace groups: a chevron (expands members) beside the Workspace's own
-   select control. The chevron is narrow so the 48px strip still fits. */
+   select control. */
 .rail-group {
   display: flex;
   flex-direction: column;
 }
 
 /* The chevron sits in a 12px strip on the left edge, and the Workspace badge
-   starts at 14px, so the badge stays inside the 48px collapsed rail. */
+   starts at 14px. */
 .rail-workspace-row {
   position: relative;
   display: flex;
@@ -275,7 +291,7 @@ button:focus:not(:focus-visible) {
   padding-right: 0;
 }
 
-/* Members keep the badge inside the 48px rail; the guide line shows nesting. */
+/* Members line up with the Workspace badge; the guide line shows nesting. */
 .rail-item.rail-member {
   padding-left: 14px;
   box-shadow: inset 2px 0 0 rgba(255,255,255,0.08);

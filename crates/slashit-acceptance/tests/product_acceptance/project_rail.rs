@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
-//! The Project Rail after a selection. The rail expands while the pointer is
-//! over it and collapses once the pointer leaves, including after a switch
-//! from one selected Project to another.
+//! The Project Rail, the panel the SlashIt icon opens. It is hidden until the
+//! pointer or keyboard focus reaches the icon, stays open while the pointer is
+//! over the icon or the panel, and closes once the pointer leaves both,
+//! including after a switch from one selected Project to another, or on Escape.
 //!
 //! The pointer movement matters. A single WebDriver jump straight from a
 //! just-clicked rail item to the board produced no `mousemove` in the WebView,
-//! so the rail stayed expanded. A real pointer always reports motion, and a
+//! so the panel stayed open. A real pointer always reports motion, and a
 //! motion over the item before leaving reproduces that. The journey therefore
-//! moves within the item before it leaves the rail, as a hand does.
+//! moves within the item before it leaves the panel, as a hand does.
 
 use super::*;
 
@@ -46,7 +47,7 @@ async fn await_expanded(driver: &WebDriver, expected: bool, message: &str) -> Re
 /// Selects a Project in the rail with the pointer, moves within the item as a
 /// hand does, then moves the pointer onto the board. The rail must collapse.
 async fn select_and_leave(driver: &WebDriver, project_id: &str) -> Result<()> {
-    let item = ui::visible(driver, &rail_item(project_id)).await?;
+    let item = ui::in_projects_panel(driver, &rail_item(project_id)).await?;
     item.click().await.context("could not select the project in the rail")?;
     await_expanded(driver, true, "the rail did not expand under the pointer").await?;
     let selected = page(driver, &format!("const item = document.querySelector('{}'); return !!item && item.classList.contains('active');", rail_item(project_id)), vec![]).await?;
@@ -91,6 +92,78 @@ async fn selecting_a_project_collapses_the_rail_once_the_pointer_leaves_it() {
     context.finish(outcome);
 }
 
+/// The panel is hidden by default. Hovering the SlashIt icon opens it, it
+/// stays open while the pointer is on it, and it closes when the pointer
+/// leaves. Keyboard focus on the icon opens it too, Tab moves into it, and
+/// Escape closes it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_slashit_icon_opens_the_project_panel_by_pointer_and_keyboard() {
+    let context = TestContext::new("project_rail_open").expect("harness setup");
+
+    let outcome = async {
+        let session = context.start_session("rail-open").await?;
+        let driver = session.driver();
+        let alpha = create_project(driver, "Alpha Panel").await?;
+        driver.refresh().await.context("could not reload the application window")?;
+        ui::assert_frontend_is_real(driver).await?;
+        let icon = ui::visible(driver, ui::PROJECTS_TRIGGER).await?;
+        if rail_expanded(driver).await? || driver.find(By::Css(RAIL)).await?.is_displayed().await? {
+            bail!("the Projects panel is shown before the SlashIt icon is used");
+        }
+
+        driver.action_chain().move_to_element_center(&icon).perform().await
+            .context("could not hover the SlashIt icon")?;
+        await_expanded(driver, true, "hovering the SlashIt icon did not open the panel").await?;
+        let item = ui::visible(driver, &rail_item(&alpha)).await?;
+        driver.action_chain().move_to_element_center(&item).move_by_offset(3, 3).perform().await
+            .context("could not move the pointer onto the panel")?;
+        // Longer than the close delay: the pointer on the panel must hold it open.
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        if !rail_expanded(driver).await? {
+            bail!("the panel closed while the pointer was on it");
+        }
+        let main = ui::visible(driver, MAIN).await?;
+        driver.action_chain().move_to_element_center(&main).perform().await
+            .context("could not move the pointer off the panel")?;
+        await_expanded(driver, false, "the panel stayed open after the pointer left it").await?;
+
+        let on_icon = "return document.activeElement?.dataset.testid === 'projects-trigger';";
+        page(driver, "document.activeElement?.blur(); return true;", vec![]).await?;
+        let mut reached = false;
+        for _ in 0..10 {
+            driver.action_chain().key_down(Key::Tab).key_up(Key::Tab).perform().await.context("could not press Tab")?;
+            if page(driver, on_icon, vec![]).await? == Value::Bool(true) {
+                reached = true;
+                break;
+            }
+        }
+        if !reached {
+            bail!("Tab never reached the SlashIt icon");
+        }
+        await_expanded(driver, true, "keyboard focus on the SlashIt icon did not open the panel").await?;
+        driver.active_element().await?.send_keys(WEBDRIVER_TAB).await.context("could not press Tab")?;
+        let inside = format!("return !!document.activeElement.closest('{RAIL}');");
+        if page(driver, &inside, vec![]).await? != Value::Bool(true) {
+            bail!("Tab from the SlashIt icon did not move focus into the panel");
+        }
+        if !rail_expanded(driver).await? {
+            bail!("the panel closed while keyboard focus was inside it");
+        }
+
+        driver.active_element().await?.send_keys(WEBDRIVER_ESCAPE).await.context("could not press Escape")?;
+        await_expanded(driver, false, "Escape did not close the panel").await?;
+        if page(driver, on_icon, vec![]).await? != Value::Bool(true) {
+            bail!("Escape did not return keyboard focus to the SlashIt icon");
+        }
+
+        context.close_session(session, "rail-open", &Ok(())).await?;
+        Ok::<_, anyhow::Error>(())
+    }
+    .await;
+    context.finish(outcome);
+}
+
+const WEBDRIVER_TAB: &str = "\u{E004}";
 const RAIL_ORGANIZE: &str = "[data-testid=\"rail-organize-projects\"]";
 const WORKSPACE_NAME: &str = "[data-testid=\"workspace-name-input\"]";
 const WORKSPACE_CREATE: &str = "[data-testid=\"workspace-create\"]";
@@ -148,7 +221,7 @@ async fn a_workspace_without_projects_stays_visible_in_the_rail() {
         let driver = session.driver();
         ui::assert_frontend_is_real(driver).await?;
 
-        ui::visible(driver, RAIL_ORGANIZE).await?.click().await.context("could not open Organize Projects")?;
+        ui::in_projects_panel(driver, RAIL_ORGANIZE).await?.click().await.context("could not open Organize Projects")?;
         ui::visible(driver, WORKSPACE_NAME).await?.send_keys("Field Workspace").await?;
         ui::visible(driver, WORKSPACE_CREATE).await?.click().await.context("could not press Create workspace")?;
         wait_until("the new Workspace to appear in the rail", || async {
@@ -172,16 +245,17 @@ async fn a_workspace_without_projects_stays_visible_in_the_rail() {
         driver.action_chain().move_to_element_center(&main).perform().await?;
         tokio::time::sleep(Duration::from_millis(1500)).await;
 
+        ui::open_projects_panel(driver).await?;
         let state = rail_workspace(driver, "Field Workspace").await?;
         driver.screenshot(&context.artifacts_dir().join("rail-empty-workspace.png")).await?;
         if state["width"].as_f64().unwrap_or(0.0) <= 0.0 || state["badgeHeight"].as_f64().unwrap_or(0.0) <= 0.0 {
             bail!("the empty Workspace is in the rail but not visible: {state}");
         }
         if state["badgeRight"].as_f64().unwrap_or(f64::MAX) > state["railRight"].as_f64().unwrap_or(0.0) {
-            bail!("the Workspace badge is clipped by the collapsed rail: {state}");
+            bail!("the Workspace badge is clipped by the rail: {state}");
         }
 
-        ui::visible(driver, "[data-testid^=\"rail-workspace-select-\"]").await?.click().await?;
+        ui::in_projects_panel(driver, "[data-testid^=\"rail-workspace-select-\"]").await?.click().await?;
         wait_until("the Workspace to become the active selection", || async {
             Ok(rail_workspace(driver, "Field Workspace").await?["active"] == Value::Bool(true))
         })
@@ -221,7 +295,7 @@ async fn a_recent_folder_that_is_already_open_is_refused_without_a_second_projec
 
         driver.refresh().await.context("could not reload the application window")?;
         ui::assert_frontend_is_real(driver).await?;
-        ui::visible(driver, RAIL_ADD).await?.click().await.context("could not open Get Started")?;
+        ui::in_projects_panel(driver, RAIL_ADD).await?.click().await.context("could not open Get Started")?;
         ui::visible(driver, "[data-testid=\"wizard-create-project\"]").await?;
 
         let tagged = page(
@@ -310,7 +384,7 @@ async fn a_workspace_chevron_collapses_and_expands_its_member_projects() {
         }
 
         let toggle = format!("[data-testid=\"rail-workspace-toggle-{workspace}\"]");
-        ui::visible(driver, &toggle).await?.click().await.context("could not collapse the Workspace")?;
+        ui::in_projects_panel(driver, &toggle).await?.click().await.context("could not collapse the Workspace")?;
         wait_until("the chevron to hide the members", || async {
             Ok(page(driver, &members, vec![]).await?.as_u64() == Some(0))
         })
@@ -320,7 +394,7 @@ async fn a_workspace_chevron_collapses_and_expands_its_member_projects() {
             bail!("collapsing the Workspace changed the active view from {view_before} to {view_collapsed}");
         }
 
-        ui::visible(driver, &toggle).await?.click().await.context("could not expand the Workspace")?;
+        ui::in_projects_panel(driver, &toggle).await?.click().await.context("could not expand the Workspace")?;
         wait_until("the chevron to show the members again", || async {
             Ok(page(driver, &members, vec![]).await?.as_u64() == Some(2))
         })
@@ -354,11 +428,12 @@ async fn a_workspace_name_in_the_rail_opens_its_home_from_settings_and_exits() {
         ui::assert_frontend_is_real(driver).await?;
 
         ui::visible(driver, "[data-testid=\"nav-settings\"]").await?.click().await.context("could not open Settings")?;
-        ui::visible(driver, &format!("[data-testid=\"rail-workspace-select-{workspace}\"]"))
+        ui::in_projects_panel(driver, &format!("[data-testid=\"rail-workspace-select-{workspace}\"]"))
             .await?
             .click()
             .await
             .context("could not click the Workspace in the rail")?;
+        ui::close_projects_panel(driver).await?;
         wait_until("Workspace Home to open for the clicked Workspace", || async {
             Ok(page(
                 driver,
@@ -404,7 +479,7 @@ async fn organizer_name_keeps_focus_while_the_rail_shows_the_rename() {
         driver.refresh().await.context("could not reload the application window")?;
         ui::assert_frontend_is_real(driver).await?;
 
-        ui::visible(driver, RAIL_ORGANIZE).await?.click().await.context("could not open Organize Projects")?;
+        ui::in_projects_panel(driver, RAIL_ORGANIZE).await?.click().await.context("could not open Organize Projects")?;
         ui::visible(driver, "[data-testid=\"project-organizer\"]").await?;
         page(
             driver,
@@ -474,7 +549,7 @@ async fn a_stale_member_row_refuses_a_second_detach_and_leaves_other_members_alo
         driver.refresh().await.context("could not reload the application window")?;
         ui::assert_frontend_is_real(driver).await?;
 
-        ui::visible(driver, RAIL_ORGANIZE).await?.click().await.context("could not open Organize Projects")?;
+        ui::in_projects_panel(driver, RAIL_ORGANIZE).await?.click().await.context("could not open Organize Projects")?;
         ui::visible(driver, &format!("[data-testid=\"workspace-{workspace}\"] [data-testid=\"workspace-toggle\"]"))
             .await?
             .click()
@@ -540,7 +615,7 @@ async fn home_name(driver: &WebDriver) -> Result<String> {
 
 /// Opens Organize Projects and expands one Workspace in it.
 async fn expand_workspace_in_organizer(driver: &WebDriver, workspace: &str) -> Result<()> {
-    ui::visible(driver, RAIL_ORGANIZE).await?.click().await.context("could not open Organize Projects")?;
+    ui::in_projects_panel(driver, RAIL_ORGANIZE).await?.click().await.context("could not open Organize Projects")?;
     ui::visible(driver, &format!("[data-testid=\"workspace-{workspace}\"] [data-testid=\"workspace-toggle\"]"))
         .await?
         .click()
@@ -640,13 +715,13 @@ async fn a_delayed_project_read_does_not_replace_the_selected_workspace() {
 
         // The first Project read the next selection makes is Workspace A's, from its Home load.
         ui::arm_invoke_fault(driver, "list_projects", ui::InvokeFault::Hold).await?;
-        ui::visible(driver, &workspace_select(&first)).await?.click().await.context("could not select Delayed Alpha")?;
+        ui::in_projects_panel(driver, &workspace_select(&first)).await?.click().await.context("could not select Delayed Alpha")?;
         wait_until("Workspace A's Project read to be issued", || async {
             Ok(ui::invoke_fault_state(driver).await?.0)
         })
         .await?;
 
-        ui::visible(driver, &workspace_select(&second)).await?.click().await.context("could not select Delayed Beta")?;
+        ui::in_projects_panel(driver, &workspace_select(&second)).await?.click().await.context("could not select Delayed Beta")?;
         wait_until("Workspace Home to show Delayed Beta", || async {
             Ok(home_name(driver).await? == "Delayed Beta")
         })
@@ -781,8 +856,8 @@ async fn closing_the_organizer_while_an_attach_is_pending_leaves_the_app_respons
         .await?;
 
         // The application must still respond: the rail is up, and the organizer opens again.
-        ui::visible(driver, RAIL).await?;
-        ui::visible(driver, RAIL_ORGANIZE).await?.click().await.context("could not reopen Organize Projects")?;
+        ui::open_projects_panel(driver).await?;
+        ui::in_projects_panel(driver, RAIL_ORGANIZE).await?.click().await.context("could not reopen Organize Projects")?;
         ui::visible(driver, "[data-testid=\"project-organizer\"]").await?;
 
         context.close_session(session, "rail-close-pending", &Ok(())).await?;
@@ -796,7 +871,7 @@ async fn closing_the_organizer_while_an_attach_is_pending_leaves_the_app_respons
 /// `expand_workspace_in_organizer`, this waits only for the settings inputs, so
 /// it works for a Workspace with no Projects to attach.
 async fn expand_workspace_settings(driver: &WebDriver, workspace: &str) -> Result<()> {
-    ui::visible(driver, RAIL_ORGANIZE).await?.click().await.context("could not open Organize Projects")?;
+    ui::in_projects_panel(driver, RAIL_ORGANIZE).await?.click().await.context("could not open Organize Projects")?;
     ui::visible(driver, &format!("[data-testid=\"workspace-{workspace}\"] [data-testid=\"workspace-toggle\"]"))
         .await?
         .click()

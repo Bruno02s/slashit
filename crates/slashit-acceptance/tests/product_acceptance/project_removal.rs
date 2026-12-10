@@ -125,16 +125,17 @@ where
     }
 }
 
-/// Clicks the rail item for a Project with the pointer, then leaves it, so the
-/// rail collapses the way it does for a person.
+/// Clicks the rail item for a Project in the Projects panel, then closes the
+/// panel.
 async fn select_project(driver: &WebDriver, project_id: &str) -> Result<()> {
-    let item = ui::visible(driver, &rail_item(project_id)).await?;
+    let item = ui::in_projects_panel(driver, &rail_item(project_id)).await?;
     item.click().await.context("could not select the Project in the rail")?;
+    ui::close_projects_panel(driver).await?;
     wait_until("the selected Project to be marked active", || rail_is_selected(driver, project_id)).await
 }
 
 async fn open_organizer(driver: &WebDriver) -> Result<()> {
-    ui::visible(driver, RAIL_ORGANIZE).await?.click().await.context("could not open Organize Projects")?;
+    ui::in_projects_panel(driver, RAIL_ORGANIZE).await?.click().await.context("could not open Organize Projects")?;
     ui::visible(driver, ORGANIZER).await?;
     Ok(())
 }
@@ -448,7 +449,7 @@ async fn organizer_focus(driver: &WebDriver, folder: &Path) -> Result<()> {
     open_folder(driver, folder, "Gamma").await?;
     driver.refresh().await.context("could not reload the application window")?;
 
-    ui::visible(driver, RAIL_ORGANIZE).await?.click().await.context("could not open Organize Projects")?;
+    ui::in_projects_panel(driver, RAIL_ORGANIZE).await?.click().await.context("could not open Organize Projects")?;
     ui::visible(driver, ORGANIZER).await?;
     wait_until("keyboard focus to enter the Organizer", || async {
         Ok(focus_location(driver).await? == "inside")
@@ -476,7 +477,7 @@ async fn organizer_focus(driver: &WebDriver, folder: &Path) -> Result<()> {
     wait_until("Escape to close the Organizer", || async { Ok(!organizer_is_open(driver).await?) }).await?;
     wait_until("focus to return to Organize Projects after Escape", || rail_organize_has_focus(driver)).await?;
 
-    ui::visible(driver, RAIL_ORGANIZE).await?.click().await.context("could not reopen Organize Projects")?;
+    ui::in_projects_panel(driver, RAIL_ORGANIZE).await?.click().await.context("could not reopen Organize Projects")?;
     ui::visible(driver, ORGANIZER_CLOSE).await?.click().await.context("could not press Close")?;
     wait_until("the Close button to close the Organizer", || async { Ok(!organizer_is_open(driver).await?) }).await?;
     wait_until("focus to return to Organize Projects after Close", || rail_organize_has_focus(driver)).await?;

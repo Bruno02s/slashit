@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -14,6 +15,28 @@ use crate::components::attention::BoardAttention;
 use crate::components::task_live::ResponseOrder;
 use crate::components::project_organizer::ProjectOrganizer;
 use crate::components::{CreateProjectModal, ExportPhase, ExportProjectModal, ImportProjectModal, start_export};
+
+/// How long the panel stays open after the pointer leaves the icon or the
+/// panel, so it survives the trip across the gap between the two.
+const CLOSE_DELAY_MS: u64 = 400;
+/// Marks the two elements that hold the panel open: the icon and the panel.
+const ZONE: &str = "[data-projects-zone]";
+
+fn in_zone(target: Option<web_sys::EventTarget>) -> bool {
+    target
+        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        .is_some_and(|e| matches!(e.closest(ZONE), Ok(Some(_))))
+}
+
+fn active_element() -> Option<web_sys::Element> {
+    web_sys::window()?.document()?.active_element()
+}
+
+/// Whether the element shows a focus ring, which means the keyboard put focus
+/// there. A button focused by a mouse click does not match.
+fn keyboard_focused(element: &web_sys::Element) -> bool {
+    element.matches(":focus-visible").unwrap_or(false)
+}
 
 /// How often the rail reads "Needs you" for the projects not on screen.
 const ATTENTION_POLL_MS: i32 = 5_000;
@@ -131,13 +154,14 @@ struct RailCtx {
     set_selected_workspace: WriteSignal<String>,
     current_page: Signal<String>,
     on_navigate: Callback<String>,
-    hovered: ReadSignal<bool>,
     collapsed: RwSignal<HashSet<Uuid>>,
     needs_you: Callback<Uuid, usize>,
 }
 
-/// Shows Workspace groups and standalone Projects in a narrow strip (~48px),
-/// expanding on hover to reveal names.
+/// The SlashIt icon and the panel it opens, listing Workspace groups and
+/// standalone Projects. The panel is hidden until the pointer or keyboard
+/// focus reaches the icon, stays open while either is on the icon or the panel,
+/// and closes on Escape.
 ///
 /// A Workspace row has two separate controls: the chevron shows or hides its
 /// member Projects, and the name enters Workspace context. Selecting a Project
@@ -156,7 +180,73 @@ pub fn ProjectRail(
     // read. Projects still show in that case, flat, with a notice.
     let workspaces = RwSignal::new(None::<Result<Vec<Workspace>, String>>);
     let collapsed = RwSignal::new(HashSet::<Uuid>::new());
-    let (hovered, set_hovered) = signal(false);
+    let open = RwSignal::new(false);
+    let pointer_over = StoredValue::new(false);
+    let pending_close = StoredValue::new(None::<TimeoutHandle>);
+    let trigger_ref = NodeRef::<leptos::html::Button>::new();
+    let cancel_close = move || {
+        if let Some(timer) = pending_close.try_update_value(Option::take).flatten() {
+            timer.clear();
+        }
+    };
+    let show_panel = move || {
+        cancel_close();
+        open.set(true);
+    };
+    let hide_panel = move || {
+        cancel_close();
+        open.set(false);
+    };
+    let on_pointer_enter = move |_: web_sys::MouseEvent| {
+        pointer_over.set_value(true);
+        show_panel();
+    };
+    let on_pointer_leave = move |_: web_sys::MouseEvent| {
+        pointer_over.set_value(false);
+        cancel_close();
+        let close = move || {
+            let held_by_keyboard = active_element()
+                .is_some_and(|e| keyboard_focused(&e) && in_zone(Some(e.into())));
+            if !held_by_keyboard {
+                open.try_set(false);
+            }
+        };
+        if let Ok(timer) = set_timeout_with_handle(close, Duration::from_millis(CLOSE_DELAY_MS)) {
+            pending_close.set_value(Some(timer));
+        }
+    };
+    // Keyboard focus opens the panel when it arrives from elsewhere, or moves
+    // within the panel. Focus going back from the panel to the icon does not,
+    // so the panel stays closed after Escape.
+    let on_focus_in = move |e: web_sys::FocusEvent| {
+        let Some(target) = e.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) else {
+            return;
+        };
+        let on_trigger = target.get_attribute("aria-controls").is_some();
+        if keyboard_focused(&target) && !(on_trigger && in_zone(e.related_target())) {
+            show_panel();
+        }
+    };
+    let on_focus_out = move |e: web_sys::FocusEvent| {
+        if !in_zone(e.related_target()) && !pointer_over.get_value() {
+            hide_panel();
+        }
+    };
+    let escape = window_event_listener(leptos::ev::keydown, move |e| {
+        if e.key() != "Escape" || !open.get_untracked() {
+            return;
+        }
+        if in_zone(active_element().map(Into::into)) {
+            if let Some(trigger) = trigger_ref.get_untracked() {
+                let _ = trigger.focus();
+            }
+        }
+        hide_panel();
+    });
+    on_cleanup(move || {
+        escape.remove();
+        cancel_close();
+    });
     let (show_create_modal, set_show_create_modal) = signal(false);
     // Provided by App, which also gives it to the Workspace page.
     let refresh_trigger = expect_context::<ReadSignal<u32>>();
@@ -255,7 +345,7 @@ pub fn ProjectRail(
     };
 
     // The rows of the list. Recomputed only when the registry or the Project
-    // list changes; selection and hover do not rebuild it.
+    // list changes; selection and opening the panel do not rebuild it.
     let top = Memo::new(move |_| workspaces.with(|w| projects.with(|ps| top_rows(w, ps))));
 
     provide_context(RailCtx {
@@ -267,7 +357,6 @@ pub fn ProjectRail(
         set_selected_workspace,
         current_page,
         on_navigate,
-        hovered,
         collapsed,
         needs_you: Callback::new(needs_you),
     });
@@ -280,12 +369,33 @@ pub fn ProjectRail(
     });
 
     view! {
+        <button
+            node_ref=trigger_ref
+            type="button"
+            data-testid="projects-trigger"
+            data-projects-zone=""
+            class="projects-trigger"
+            aria-label="Projects"
+            aria-controls="projects-panel"
+            aria-expanded=move || open.get().to_string()
+            on:click=move |_| show_panel()
+            on:mouseenter=on_pointer_enter
+            on:mouseleave=on_pointer_leave
+            on:focusin=on_focus_in
+            on:focusout=on_focus_out
+        >
+            <img src="logo.svg" alt="" class="w-8 h-8 shrink-0" />
+        </button>
         <div
+            id="projects-panel"
             data-testid="project-rail"
+            data-projects-zone=""
             class="project-rail"
-            class:expanded=move || hovered.get()
-            on:mouseenter=move |_| set_hovered.set(true)
-            on:mouseleave=move |_| set_hovered.set(false)
+            class:expanded=move || open.get()
+            on:mouseenter=on_pointer_enter
+            on:mouseleave=on_pointer_leave
+            on:focusin=on_focus_in
+            on:focusout=on_focus_out
         >
             <div class="flex-1 flex flex-col gap-1 py-2 overflow-y-auto overflow-x-hidden">
                 <For
@@ -306,7 +416,10 @@ pub fn ProjectRail(
                 <button
                     data-testid="rail-import-project"
                     aria-label="Import project"
-                    on:click=move |_| set_show_import_modal.set(true)
+                    on:click=move |_| {
+                        hide_panel();
+                        set_show_import_modal.set(true);
+                    }
                     class="rail-item"
                     title="Import project from a file"
                 >
@@ -315,9 +428,7 @@ pub fn ProjectRail(
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
                         </svg>
                     </div>
-                    {move || hovered.get().then(|| view! {
-                        <span class="rail-label">"Import project"</span>
-                    })}
+                    <span class="rail-label">"Import project"</span>
                 </button>
                 <button
                     data-testid="rail-export-project"
@@ -326,6 +437,7 @@ pub fn ProjectRail(
                     on:click=move |_| {
                         let id = selected_project.get_untracked();
                         if let Some(project) = projects.get_untracked().into_iter().find(|p| p.id.to_string() == id) {
+                            hide_panel();
                             start_export(id, project.name, export_phase);
                         }
                     }
@@ -337,14 +449,15 @@ pub fn ProjectRail(
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M16 8l-4-4m0 0L8 8m4-4v12" />
                         </svg>
                     </div>
-                    {move || hovered.get().then(|| view! {
-                        <span class="rail-label">"Export project"</span>
-                    })}
+                    <span class="rail-label">"Export project"</span>
                 </button>
                 <button
                     data-testid="rail-add-project"
                     aria-label="Add project"
-                    on:click=move |_| set_show_create_modal.set(true)
+                    on:click=move |_| {
+                        hide_panel();
+                        set_show_create_modal.set(true);
+                    }
                     class="rail-item"
                     title="New project"
                 >
@@ -353,14 +466,15 @@ pub fn ProjectRail(
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
                         </svg>
                     </div>
-                    {move || hovered.get().then(|| view! {
-                        <span class="rail-label">"New project"</span>
-                    })}
+                    <span class="rail-label">"New project"</span>
                 </button>
                 <button
                     data-testid="rail-organize-projects"
                     aria-label="Organize projects"
-                    on:click=move |_| set_show_organizer.set(true)
+                    on:click=move |_| {
+                        hide_panel();
+                        set_show_organizer.set(true);
+                    }
                     class="rail-item"
                     title="Organize projects and workspaces"
                 >
@@ -369,35 +483,33 @@ pub fn ProjectRail(
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4" />
                         </svg>
                     </div>
-                    {move || hovered.get().then(|| view! {
-                        <span class="rail-label">"Organize projects"</span>
-                    })}
+                    <span class="rail-label">"Organize projects"</span>
                 </button>
             </div>
-
-            <ImportProjectModal
-                show=show_import_modal
-                set_show=set_show_import_modal
-                on_project_created=on_project_created
-                on_list_changed=Callback::new(move |_| set_refresh_trigger.update(|t| *t += 1))
-            />
-            <ExportProjectModal phase=export_phase />
-
-            <CreateProjectModal
-                show=show_create_modal
-                set_show=set_show_create_modal
-                on_project_created=on_project_created
-            />
-
-            <ProjectOrganizer
-                show=show_organizer
-                set_show=set_show_organizer
-                selected_project=selected_project
-                set_selected_project=set_selected_project
-                selected_workspace=selected_workspace
-                on_changed=Callback::new(move |_| set_refresh_trigger.update(|t| *t += 1))
-            />
         </div>
+
+        <ImportProjectModal
+            show=show_import_modal
+            set_show=set_show_import_modal
+            on_project_created=on_project_created
+            on_list_changed=Callback::new(move |_| set_refresh_trigger.update(|t| *t += 1))
+        />
+        <ExportProjectModal phase=export_phase />
+
+        <CreateProjectModal
+            show=show_create_modal
+            set_show=set_show_create_modal
+            on_project_created=on_project_created
+        />
+
+        <ProjectOrganizer
+            show=show_organizer
+            set_show=set_show_organizer
+            selected_project=selected_project
+            set_selected_project=set_selected_project
+            selected_workspace=selected_workspace
+            on_changed=Callback::new(move |_| set_refresh_trigger.update(|t| *t += 1))
+        />
     }
 }
 
@@ -464,9 +576,7 @@ fn RailProjectRow(id: Uuid, indented: bool) -> impl IntoView {
                     })
                 }}
             </div>
-            {move || ctx.hovered.get().then(|| view! {
-                <span class="rail-label">{name()}</span>
-            })}
+            <span class="rail-label">{name}</span>
         </button>
     }
 }
@@ -541,9 +651,7 @@ fn RailWorkspace(id: Uuid) -> impl IntoView {
                     <div class="rail-badge workspace" class:active=is_active>
                         <span>{initial}</span>
                     </div>
-                    {move || ctx.hovered.get().then(|| view! {
-                        <span class="rail-label">{name()}</span>
-                    })}
+                    <span class="rail-label">{name}</span>
                 </button>
             </div>
             {move || open().then(|| view! {
@@ -575,9 +683,7 @@ fn RailWorkspacesUnavailable() -> impl IntoView {
             class="rail-notice"
         >
             <div class="rail-badge warn"><span>"!"</span></div>
-            {move || ctx.hovered.get().then(|| view! {
-                <span class="rail-label">{format!("Groups unavailable: {}", message())}</span>
-            })}
+            <span class="rail-label">{move || format!("Groups unavailable: {}", message())}</span>
         </div>
     }
 }
@@ -585,13 +691,10 @@ fn RailWorkspacesUnavailable() -> impl IntoView {
 /// Heads the Projects whose Workspace is missing from the registry.
 #[component]
 fn RailUnresolvedNotice() -> impl IntoView {
-    let ctx = expect_context::<RailCtx>();
     view! {
         <div data-testid="rail-unresolved" class="rail-notice" role="status">
             <div class="rail-badge warn"><span>"!"</span></div>
-            {move || ctx.hovered.get().then(|| view! {
-                <span class="rail-label">"Unresolved membership: open Organize Projects"</span>
-            })}
+            <span class="rail-label">"Unresolved membership: open Organize Projects"</span>
         </div>
     }
 }

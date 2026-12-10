@@ -465,11 +465,12 @@ async fn capture(driver: &WebDriver, board_project: &str, out: &Path) -> Result<
     ui::assert_frontend_is_real(driver).await?;
     assert_pinned_display(driver).await?;
 
-    ui::visible(driver, &format!("[data-testid=\"rail-project-{board_project}\"]"))
+    ui::in_projects_panel(driver, &format!("[data-testid=\"rail-project-{board_project}\"]"))
         .await?
         .click()
         .await
         .context("could not select the board project")?;
+    ui::close_projects_panel(driver).await?;
     ui::visible(driver, "[data-testid=\"kanban-board\"]").await?;
     // A click that lands before the page has attached its handler does
     // nothing, so click until the sidebar reports itself collapsed.

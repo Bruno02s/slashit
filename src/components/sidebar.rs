@@ -13,6 +13,8 @@ pub fn Sidebar(
     #[prop(into)] selected_project: Signal<String>,
     set_selected_project: WriteSignal<String>,
     #[prop(into)] selected_workspace: Signal<String>,
+    /// The SlashIt icon shown in the header.
+    children: Children,
 ) -> impl IntoView {
     let (collapsed, set_collapsed) = signal(false);
     // In Workspace context the Project pages are hidden: they would show one
@@ -98,7 +100,7 @@ pub fn Sidebar(
         <aside
             data-testid="sidebar"
             class=move || format!(
-                "flex flex-col border-r border-white/5 transition-all duration-300 bg-gradient-to-b from-white/[0.02] to-transparent {}",
+                "app-sidebar flex flex-col border-r border-white/5 transition-all duration-300 bg-gradient-to-b from-white/[0.02] to-transparent {}",
                 if collapsed.get() { "w-16" } else { "w-64" }
             )
         >
@@ -107,18 +109,13 @@ pub fn Sidebar(
                 "flex items-center border-b border-white/5 {}",
                 if collapsed.get() { "flex-col gap-2 p-2" } else { "justify-between p-4" }
             )>
-                {move || if collapsed.get() {
-                    view! {
-                        <img data-testid="sidebar-logo" src="logo.svg" alt="SlashIt" class="w-8 h-8 shrink-0" />
-                    }.into_any()
-                } else {
-                    view! {
-                        <div data-testid="sidebar-logo" class="flex items-center gap-3">
-                            <img src="logo.svg" alt="" class="w-8 h-8 shrink-0" />
-                            <h1 class="font-semibold text-white/90">"SlashIt"</h1>
-                        </div>
-                    }.into_any()
-                }}
+                // The icon stays mounted across a collapse, so it keeps focus.
+                <div data-testid="sidebar-logo" class="flex items-center gap-3">
+                    {children()}
+                    <Show when=move || !collapsed.get()>
+                        <h1 class="font-semibold text-white/90">"SlashIt"</h1>
+                    </Show>
+                </div>
                 <button
                     data-testid="sidebar-collapse"
                     aria-label=move || if collapsed.get() { "Expand sidebar" } else { "Collapse sidebar" }

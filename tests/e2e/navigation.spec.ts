@@ -119,7 +119,7 @@ test.describe('Sidebar Collapse', () => {
 
   test('should have collapse toggle button', async ({ page }) => {
     // Look for the collapse button (has chevron icon)
-    const collapseBtn = page.locator('aside button').first();
+    const collapseBtn = page.getByTestId('sidebar-collapse');
     await expect(collapseBtn).toBeVisible();
   });
 
@@ -129,7 +129,7 @@ test.describe('Sidebar Collapse', () => {
     const initialWidth = await sidebar.evaluate(el => el.offsetWidth);
     
     // Find and click collapse button (usually in header)
-    const collapseBtn = page.locator('aside button svg').first();
+    const collapseBtn = page.getByTestId('sidebar-collapse');
     if (await collapseBtn.count() > 0) {
       await collapseBtn.click();
       await page.waitForTimeout(500);

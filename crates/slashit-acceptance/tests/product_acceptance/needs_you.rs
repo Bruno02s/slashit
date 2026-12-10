@@ -175,11 +175,12 @@ pub(super) async fn await_rail(driver: &WebDriver, project_id: &str, expected: O
 }
 
 async fn select_project(driver: &WebDriver, project_id: &str) -> Result<()> {
-    ui::visible(driver, &format!("[data-testid=\"rail-project-{project_id}\"]"))
+    ui::in_projects_panel(driver, &format!("[data-testid=\"rail-project-{project_id}\"]"))
         .await?
         .click()
         .await
         .with_context(|| format!("could not select project {project_id}"))?;
+    ui::close_projects_panel(driver).await?;
     ui::visible(driver, KANBAN_BOARD).await.map(|_| ())
 }
 
